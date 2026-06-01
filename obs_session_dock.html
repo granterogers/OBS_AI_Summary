@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+<title>Session Name</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: #1a1a2e;
+    color: #e0e0e0;
+    font-family: Arial, sans-serif;
+    font-size: 13px;
+    padding: 10px;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  label {
+    color: #aaa;
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+
+  input[type="text"] {
+    width: 100%;
+    padding: 8px 10px;
+    background: #2a2a3e;
+    border: 1px solid #444;
+    border-radius: 4px;
+    color: #fff;
+    font-size: 14px;
+    outline: none;
+  }
+
+  input[type="text"]:focus {
+    border-color: #F95411;
+  }
+
+  button {
+    width: 100%;
+    padding: 8px;
+    border: none;
+    border-radius: 4px;
+    font-size: 13px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+
+  #btn-set {
+    background: #F95411;
+    color: #fff;
+  }
+  #btn-set:hover { background: #e04000; }
+
+  #btn-clear {
+    background: #333345;
+    color: #aaa;
+    font-weight: normal;
+  }
+  #btn-clear:hover { background: #444460; }
+
+  #status {
+    font-size: 12px;
+    padding: 6px 8px;
+    border-radius: 4px;
+    background: #2a2a3e;
+    border-left: 3px solid #555;
+    min-height: 30px;
+    display: flex;
+    align-items: center;
+  }
+
+  #status.active {
+    border-left-color: #F95411;
+    color: #fff;
+  }
+
+  #status.cleared {
+    border-left-color: #555;
+    color: #777;
+  }
+</style>
+</head>
+<body>
+
+<label>Session / Customer Name</label>
+
+<input type="text" id="session-input" placeholder="e.g. AcmeCorp or JohnSmith"
+       onkeydown="if(event.key==='Enter') setName()" />
+
+<button id="btn-set" onclick="setName()">Set Session Name</button>
+<button id="btn-clear" onclick="clearName()">Clear</button>
+
+<div id="status" class="cleared">No session name set</div>
+
+<script>
+  const SESSION_KEY = "obs_session_name";
+  const input       = document.getElementById("session-input");
+  const status      = document.getElementById("status");
+
+  // On load, restore any saved name
+  window.onload = function() {
+    const saved = localStorage.getItem(SESSION_KEY) || "";
+    if (saved) {
+      input.value = saved;
+      showActive(saved);
+      writeToOBS(saved);
+    }
+  };
+
+  function setName() {
+    const name = input.value.trim().replace(/[\\/:*?"<>|]/g, "_");
+    if (!name) { clearName(); return; }
+    localStorage.setItem(SESSION_KEY, name);
+    showActive(name);
+    writeToOBS(name);
+  }
+
+  function clearName() {
+    input.value = "";
+    localStorage.removeItem(SESSION_KEY);
+    status.textContent = "No session name set";
+    status.className = "cleared";
+    writeToOBS("");
+  }
+
+  function showActive(name) {
+    status.textContent = "Active: " + name;
+    status.className = "active";
+  }
+
+  // Writes the session name to a temp file via OBS's browser source
+  // executeJavaScript bridge — falls back silently if not available.
+  function writeToOBS(name) {
+    try {
+      // OBS injects window.obsstudio in browser sources
+      if (window.obsstudio) {
+        window.obsstudio.setCurrentScene; // just a check it exists
+      }
+    } catch(e) {}
+
+    // The Python script reads ~/.obs_session_name.txt
+    // We use OBS's executeJavaScript capability via a hidden form trick
+    // but the most reliable cross-platform method is a local file write
+    // via the OBS WebSocket or simply storing in localStorage and having
+    // the Python script poll it. Since direct file write from browser JS
+    // isn't possible without node, we use a polling approach:
+    // The Python script checks localStorage via a temp file we write below.
+    //
+    // ACTUAL MECHANISM: We POST to a local Python HTTP server started by
+    // the script. If that fails we fall back to localStorage only.
+    fetch("http://127.0.0.1:42424/session", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({name: name})
+    }).catch(function() {
+      // Server not running yet or unavailable — that's fine,
+      // the name is in localStorage as backup
+    });
+  }
+</script>
+</body>
+</html>
